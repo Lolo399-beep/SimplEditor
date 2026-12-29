@@ -8749,3 +8749,102 @@ openAnimPopup = function(clip, anchorEl) {
     // Restaurar todo automáticamente al iniciar la página
     restoreAllFromDB();
 })();
+
+
+// =====================================================================
+//  Renglón celeste de desplazamiento horizontal de la línea de tiempo
+//  - Se mantiene siempre visible con el ancho de la ventana.
+//  - Arrastrar o hacer clic te lleva proporcionalmente a cualquier punto
+//    de las filas, incluso en proyectos muy largos.
+// =====================================================================
+const timelineHScroll = document.getElementById('timelineHScroll');
+const timelineHScrollTrack = document.getElementById('timelineHScrollTrack');
+const timelineHScrollThumb = document.getElementById('timelineHScrollThumb');
+
+let hScrollDragging = false;
+let hScrollDragStartX = 0;
+let hScrollStartScrollLeft = 0;
+
+function updateTimelineHScroll() {
+    if (!timelineHScroll || !timelineHScrollTrack || !timelineHScrollThumb) return;
+    const doc = document.documentElement;
+    const maxScroll = Math.max(0, doc.scrollWidth - doc.clientWidth);
+    const trackW = timelineHScrollTrack.clientWidth;
+    if (trackW <= 0) return;
+
+    if (maxScroll <= 0) {
+        timelineHScrollThumb.style.width = '100%';
+        timelineHScrollThumb.style.left = '0px';
+        return;
+    }
+
+    const visibleRatio = doc.clientWidth / Math.max(1, doc.scrollWidth);
+    const thumbW = Math.max(48, Math.min(trackW, Math.round(trackW * visibleRatio)));
+    const maxThumbLeft = Math.max(0, trackW - thumbW);
+    const scrollFrac = Math.min(1, Math.max(0, (window.scrollX || doc.scrollLeft) / maxScroll));
+
+    timelineHScrollThumb.style.width = `${thumbW}px`;
+    timelineHScrollThumb.style.left = `${Math.round(scrollFrac * maxThumbLeft)}px`;
+}
+
+if (timelineHScrollTrack && timelineHScrollThumb) {
+    timelineHScrollThumb.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        hScrollDragging = true;
+        hScrollDragStartX = e.clientX;
+        hScrollStartScrollLeft = window.scrollX || document.documentElement.scrollLeft || 0;
+        timelineHScroll.classList.add('dragging');
+        timelineHScrollThumb.setPointerCapture(e.pointerId);
+    });
+
+    window.addEventListener('pointermove', (e) => {
+        if (!hScrollDragging) return;
+        const doc = document.documentElement;
+        const maxScroll = Math.max(0, doc.scrollWidth - doc.clientWidth);
+        const trackW = timelineHScrollTrack.clientWidth;
+        const thumbW = timelineHScrollThumb.offsetWidth;
+        const maxThumbLeft = Math.max(1, trackW - thumbW);
+        const dx = e.clientX - hScrollDragStartX;
+        const targetScroll = hScrollStartScrollLeft + (dx / maxThumbLeft) * maxScroll;
+        window.scrollTo({ left: Math.max(0, Math.min(maxScroll, targetScroll)), behavior: 'auto' });
+    });
+
+    const endHScrollDrag = () => {
+        if (!hScrollDragging) return;
+        hScrollDragging = false;
+        timelineHScroll.classList.remove('dragging');
+    };
+    window.addEventListener('pointerup', endHScrollDrag);
+    window.addEventListener('pointercancel', endHScrollDrag);
+
+    // Clic directo sobre el renglón celeste para saltar a ese punto
+    timelineHScrollTrack.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || e.target === timelineHScrollThumb) return;
+        e.preventDefault();
+        const doc = document.documentElement;
+        const maxScroll = Math.max(0, doc.scrollWidth - doc.clientWidth);
+        const rect = timelineHScrollTrack.getBoundingClientRect();
+        const frac = Math.min(1, Math.max(0, (e.clientX - rect.left) / Math.max(1, rect.width)));
+        window.scrollTo({ left: frac * maxScroll, behavior: 'auto' });
+        updateTimelineHScroll();
+    });
+
+    window.addEventListener('scroll', updateTimelineHScroll, { passive: true });
+    window.addEventListener('resize', updateTimelineHScroll);
+
+    const _origSetTimelineWidthHScroll = setTimelineWidth;
+    setTimelineWidth = function(px) {
+        _origSetTimelineWidthHScroll(px);
+        requestAnimationFrame(updateTimelineHScroll);
+    };
+
+    const _origOpenProjectViewHScroll = openProjectView;
+    openProjectView = function(projectId, pushToHistory = true) {
+        _origOpenProjectViewHScroll(projectId, pushToHistory);
+        requestAnimationFrame(updateTimelineHScroll);
+    };
+
+    requestAnimationFrame(updateTimelineHScroll);
+}

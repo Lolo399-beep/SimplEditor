@@ -79,8 +79,11 @@
 
             <!-- Barra superior del editor: botonera de reproducción a la izquierda y reproductor a la derecha -->
             <div class="top-editor-section">
-                <!-- Controles principales de reproducción, velocidad y reloj -->
-                <div class="media-controls">
+                <!-- Botón + Nueva fila alineado a la misma altura que los controles de reproducción -->
+                <div class="top-left-controls">
+                    <button id="addRowBtn" class="add-row-btn">+ Nueva fila</button>
+                    <!-- Controles principales de reproducción, velocidad y reloj -->
+                    <div class="media-controls">
                     <button id="playBtn" class="media-btn" title="Reproducir (Espacio)">▶</button>
                     <button id="pauseBtn" class="media-btn" title="Pausar (Espacio)">❚❚</button>
                     <button id="replayBtn" class="media-btn" title="Volver a empezar">↻</button>
@@ -89,6 +92,7 @@
                     <input type="text" id="speedInput" class="speed-input hidden" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="6">
                     <!-- Indicador de tiempo actual / duración total del proyecto -->
                     <span id="timeDisplay" class="time-display">00:00.0 / 00:00.0</span>
+                    </div>
                 </div>
 
                 <!-- Contenedor del reproductor / vista previa de video -->
@@ -144,8 +148,6 @@
              ÁREA DE TRABAJO INFERIOR: Línea de Tiempo Multipista y Acciones
              ================================================================== -->
         <div class="project-workspace">
-            <!-- Añade una nueva pista/fila vacía en la línea de tiempo -->
-            <button id="addRowBtn" class="add-row-btn">+ Nueva fila</button>
             <div class="workspace-content">
                 <!-- Contenedor principal de la línea de tiempo -->
                 <div class="timeline" id="timeline">
@@ -155,6 +157,12 @@
                     <div id="rowsContainer" class="rows-container" style="width: 500px;"></div>
                     <!-- Línea vertical roja que marca el segundo exacto de reproducción -->
                     <div class="playhead" id="playhead"></div>
+                </div>
+                <!-- Renglón celeste para desplazarse rápidamente por líneas de tiempo largas -->
+                <div class="timeline-hscroll" id="timelineHScroll" title="Arrastra o haz clic para ir a un punto de la línea de tiempo">
+                    <div class="timeline-hscroll-track" id="timelineHScrollTrack">
+                        <div class="timeline-hscroll-thumb" id="timelineHScrollThumb"></div>
+                    </div>
                 </div>
                 <!-- Botones principales de entrada y salida de contenido -->
                 <div class="data-transfer-controls">
