@@ -820,7 +820,7 @@ h1 {
 .timeline-hscroll {
     position: sticky;
     left: var(--page-pad);
-    width: var(--view-w);
+    width: fit-content;
     z-index: 40;
     padding: 4px 0;
     user-select: none;
@@ -831,7 +831,7 @@ h1 {
     position: relative;
     width: 100%;
     height: 14px;
-    background-color: rgba(56, 182, 255, 0.14);
+    background-color: #0b2239;
     border: 1px solid #38b6ff;
     border-radius: 7px;
     cursor: pointer;
@@ -843,8 +843,8 @@ h1 {
     top: 1px;
     bottom: 1px;
     left: 0;
-    width: 100%;
-    min-width: 48px;
+    width: 44px;
+    min-width: 32px;
     background-color: #38b6ff;
     border-radius: 5px;
     cursor: grab;

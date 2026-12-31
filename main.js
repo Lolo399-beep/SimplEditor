@@ -8752,10 +8752,12 @@ openAnimPopup = function(clip, anchorEl) {
 
 
 // =====================================================================
-//  Renglón celeste de desplazamiento horizontal de la línea de tiempo
-//  - Se mantiene siempre visible con el ancho de la ventana.
-//  - Arrastrar o hacer clic te lleva proporcionalmente a cualquier punto
-//    de las filas, incluso en proyectos muy largos.
+//  Renglón celeste de desplazamiento independiente de las filas
+//  - NO usa la barra gris del navegador (window.scrollTo).
+//  - Mueve el contenedor #timeline directamente con transform: translateX(...)
+//    para que puedas correr las filas a la izquierda o a la derecha en
+//    cualquier momento y liberar espacio para estirarlas sin tope.
+//  - El marco azul marino mide desde Importar hasta Exportar.
 // =====================================================================
 const timelineHScroll = document.getElementById('timelineHScroll');
 const timelineHScrollTrack = document.getElementById('timelineHScrollTrack');
@@ -8763,28 +8765,86 @@ const timelineHScrollThumb = document.getElementById('timelineHScrollThumb');
 
 let hScrollDragging = false;
 let hScrollDragStartX = 0;
-let hScrollStartScrollLeft = 0;
+let hScrollStartThumbLeft = 0;
+let hScrollEdgeDir = 0; // -1 = izquierda, 1 = derecha, 0 = quieto
+let hScrollEdgeRaf = 0;
+let timelinePanX = 0;   // Desplazamiento real de #timeline en px (independiente de la barra gris)
+
+function syncHScrollTrackWidth() {
+    if (!timelineHScroll) return;
+    const importBtnEl = document.getElementById('importBtn');
+    const exportBtnEl = document.getElementById('exportBtn');
+    if (importBtnEl && exportBtnEl) {
+        const rStart = importBtnEl.getBoundingClientRect();
+        const rEnd = exportBtnEl.getBoundingClientRect();
+        const span = Math.round(rEnd.right - rStart.left);
+        if (span > 0) {
+            timelineHScroll.style.width = `${span}px`;
+            return;
+        }
+    }
+    timelineHScroll.style.width = '360px';
+}
+
+function getHScrollThumbWidth(trackW) {
+    return Math.max(32, Math.min(56, Math.round(trackW * 0.16)));
+}
+
+function applyTimelinePan(x) {
+    timelinePanX = Math.round(x);
+    if (timelineEl) {
+        timelineEl.style.transform = `translateX(${timelinePanX}px)`;
+    }
+}
+
+function getPanBounds() {
+    // Permite correr las filas hacia la izquierda (para tener espacio de sobra y estirarlas a la derecha)
+    // y también hacia la derecha, independientemente de la barra gris del navegador.
+    const minPan = -Math.max(800, timelineWidthPx + 400);
+    const maxPan = 400;
+    return { minPan, maxPan };
+}
+
+function stopHScrollEdgePan() {
+    hScrollEdgeDir = 0;
+    if (hScrollEdgeRaf) {
+        cancelAnimationFrame(hScrollEdgeRaf);
+        hScrollEdgeRaf = 0;
+    }
+}
+
+function runHScrollEdgePan() {
+    if (!hScrollDragging || hScrollEdgeDir === 0) {
+        hScrollEdgeRaf = 0;
+        return;
+    }
+    const { minPan, maxPan } = getPanBounds();
+    // Si el celeste está en el extremo izquierdo -> filas se mueven a la izquierda (panX disminuye)
+    // Si el celeste está en el extremo derecho  -> filas se mueven a la derecha  (panX aumenta)
+    const step = 16;
+    const next = Math.max(minPan, Math.min(maxPan, timelinePanX + hScrollEdgeDir * step));
+    applyTimelinePan(next);
+    hScrollEdgeRaf = requestAnimationFrame(runHScrollEdgePan);
+}
 
 function updateTimelineHScroll() {
     if (!timelineHScroll || !timelineHScrollTrack || !timelineHScrollThumb) return;
-    const doc = document.documentElement;
-    const maxScroll = Math.max(0, doc.scrollWidth - doc.clientWidth);
+    syncHScrollTrackWidth();
+
     const trackW = timelineHScrollTrack.clientWidth;
     if (trackW <= 0) return;
 
-    if (maxScroll <= 0) {
-        timelineHScrollThumb.style.width = '100%';
-        timelineHScrollThumb.style.left = '0px';
-        return;
-    }
-
-    const visibleRatio = doc.clientWidth / Math.max(1, doc.scrollWidth);
-    const thumbW = Math.max(48, Math.min(trackW, Math.round(trackW * visibleRatio)));
+    const thumbW = getHScrollThumbWidth(trackW);
     const maxThumbLeft = Math.max(0, trackW - thumbW);
-    const scrollFrac = Math.min(1, Math.max(0, (window.scrollX || doc.scrollLeft) / maxScroll));
-
     timelineHScrollThumb.style.width = `${thumbW}px`;
-    timelineHScrollThumb.style.left = `${Math.round(scrollFrac * maxThumbLeft)}px`;
+
+    if (!hScrollDragging) {
+        // Posición neutral en el centro cuando panX === 0
+        const { minPan, maxPan } = getPanBounds();
+        const frac = (timelinePanX - minPan) / Math.max(1, maxPan - minPan);
+        const clamped = Math.max(0, Math.min(1, frac));
+        timelineHScrollThumb.style.left = `${Math.round(clamped * maxThumbLeft)}px`;
+    }
 }
 
 if (timelineHScrollTrack && timelineHScrollThumb) {
@@ -8792,46 +8852,75 @@ if (timelineHScrollTrack && timelineHScrollThumb) {
         if (e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
+        syncHScrollTrackWidth();
         hScrollDragging = true;
         hScrollDragStartX = e.clientX;
-        hScrollStartScrollLeft = window.scrollX || document.documentElement.scrollLeft || 0;
+        hScrollStartThumbLeft = parseFloat(timelineHScrollThumb.style.left) || 0;
         timelineHScroll.classList.add('dragging');
         timelineHScrollThumb.setPointerCapture(e.pointerId);
     });
 
     window.addEventListener('pointermove', (e) => {
         if (!hScrollDragging) return;
-        const doc = document.documentElement;
-        const maxScroll = Math.max(0, doc.scrollWidth - doc.clientWidth);
         const trackW = timelineHScrollTrack.clientWidth;
-        const thumbW = timelineHScrollThumb.offsetWidth;
+        const thumbW = timelineHScrollThumb.offsetWidth || getHScrollThumbWidth(trackW);
         const maxThumbLeft = Math.max(1, trackW - thumbW);
-        const dx = e.clientX - hScrollDragStartX;
-        const targetScroll = hScrollStartScrollLeft + (dx / maxThumbLeft) * maxScroll;
-        window.scrollTo({ left: Math.max(0, Math.min(maxScroll, targetScroll)), behavior: 'auto' });
+
+        const rawLeft = hScrollStartThumbLeft + (e.clientX - hScrollDragStartX);
+        const clampedLeft = Math.max(0, Math.min(maxThumbLeft, rawLeft));
+        timelineHScrollThumb.style.left = `${Math.round(clampedLeft)}px`;
+
+        const { minPan, maxPan } = getPanBounds();
+        const frac = clampedLeft / maxThumbLeft;
+        // Arrastrar a la izquierda mueve las filas a la izquierda; a la derecha las mueve a la derecha
+        applyTimelinePan(minPan + frac * (maxPan - minPan));
+
+        // Si se mantiene en cualquiera de los dos extremos, sigue corriendo las filas de forma continua
+        if (clampedLeft <= 1) {
+            if (hScrollEdgeDir !== -1) {
+                hScrollEdgeDir = -1;
+                if (!hScrollEdgeRaf) hScrollEdgeRaf = requestAnimationFrame(runHScrollEdgePan);
+            }
+        } else if (clampedLeft >= maxThumbLeft - 1) {
+            if (hScrollEdgeDir !== 1) {
+                hScrollEdgeDir = 1;
+                if (!hScrollEdgeRaf) hScrollEdgeRaf = requestAnimationFrame(runHScrollEdgePan);
+            }
+        } else {
+            stopHScrollEdgePan();
+        }
     });
 
     const endHScrollDrag = () => {
         if (!hScrollDragging) return;
         hScrollDragging = false;
+        stopHScrollEdgePan();
         timelineHScroll.classList.remove('dragging');
     };
     window.addEventListener('pointerup', endHScrollDrag);
     window.addEventListener('pointercancel', endHScrollDrag);
 
-    // Clic directo sobre el renglón celeste para saltar a ese punto
+    // Clic directo sobre el marco azul marino: mueve las filas hacia ese lado
     timelineHScrollTrack.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 || e.target === timelineHScrollThumb) return;
         e.preventDefault();
-        const doc = document.documentElement;
-        const maxScroll = Math.max(0, doc.scrollWidth - doc.clientWidth);
+        syncHScrollTrackWidth();
         const rect = timelineHScrollTrack.getBoundingClientRect();
-        const frac = Math.min(1, Math.max(0, (e.clientX - rect.left) / Math.max(1, rect.width)));
-        window.scrollTo({ left: frac * maxScroll, behavior: 'auto' });
+        const thumbW = timelineHScrollThumb.offsetWidth || getHScrollThumbWidth(rect.width);
+        const maxThumbLeft = Math.max(1, rect.width - thumbW);
+        const targetLeft = Math.max(0, Math.min(maxThumbLeft, e.clientX - rect.left - thumbW / 2));
+        const frac = targetLeft / maxThumbLeft;
+        const { minPan, maxPan } = getPanBounds();
+        timelineHScrollThumb.style.left = `${Math.round(targetLeft)}px`;
+        applyTimelinePan(minPan + frac * (maxPan - minPan));
+    });
+
+    // Doble clic en el marco azul marino: vuelve las filas a la posición original (0px)
+    timelineHScrollTrack.addEventListener('dblclick', () => {
+        applyTimelinePan(0);
         updateTimelineHScroll();
     });
 
-    window.addEventListener('scroll', updateTimelineHScroll, { passive: true });
     window.addEventListener('resize', updateTimelineHScroll);
 
     const _origSetTimelineWidthHScroll = setTimelineWidth;
@@ -8843,6 +8932,7 @@ if (timelineHScrollTrack && timelineHScrollThumb) {
     const _origOpenProjectViewHScroll = openProjectView;
     openProjectView = function(projectId, pushToHistory = true) {
         _origOpenProjectViewHScroll(projectId, pushToHistory);
+        applyTimelinePan(0);
         requestAnimationFrame(updateTimelineHScroll);
     };
 
